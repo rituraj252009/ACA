@@ -1,11 +1,10 @@
 /*
- * Animated Dot Portrait
+ * Animated ASCII Portrait
  * ---------------------
- * Turns a photo into a living matrix of glowing dots on a <canvas> and brings it
- * to life in a cinematic full-window scene: a spinning 3D dot heart reveal,
- * breathing, swaying hair, blinking eyes that follow your cursor, a drifting dot
- * backdrop with a beam of light, film grain, a soft spotlight under the cursor,
- * and click ripples.
+ * Turns a photo into ASCII characters on a <canvas> and brings it to life in a
+ * cinematic full-window scene: a 3D ASCII heart reveal, breathing, swaying hair,
+ * blinking eyes that follow your cursor, a drifting ASCII backdrop with a beam
+ * of light, film grain, a soft spotlight under the cursor, and click ripples.
  *
  * Plain JavaScript, no libraries, no build step. MIT licensed.
  */
@@ -13,8 +12,13 @@
   "use strict";
 
   // ---------- Settings you can tweak ----------
-  const DOT_ASPECT = 1.0;              // square dot grid for circular dots
-  const DOT_SIZE = 7.2;                // cell height/width in px: smaller = more detail
+  // Light → dense. Plain keyboard characters, sorted by how much "ink" they use.
+  const RAMP = "  .:-~=+*?!7%8@0";   // a space means "leave this spot black"
+  const BG_RAMP = " .,:;~-";           // characters for the drifting backdrop
+  const SCRAMBLE = "!<>-_\\/[]{}=+*^?#%@$&01";
+  const FONT = "'Courier New', ui-monospace, Menlo, monospace";
+  const CHAR_ASPECT = 0.6;             // monospace glyph width ÷ height
+  const CHAR_SIZE = 9.5;               // character height in px: smaller = more detail
   const INTRO_FORM = 0.85;
   const INTRO_SPIN_END = 3.25;         // 0.85s form + 2.4s for 3 full 360° Y-axis rotations
   const SCATTER_END = 4.55;            // 1.3s for particles to scatter wide across the screen
@@ -26,7 +30,7 @@
 
   let settings = window.PORTRAIT_SETTINGS || {};
   let theme = localStorage.getItem("ascii-theme") || "dark"; // "dark" | "paper"
-  let viewMode = localStorage.getItem("ascii-view-mode") === "original" ? "original" : "bw"; // "bw" | "original"
+  let viewMode = "original"; // always starts in Original color; user can toggle "bw" | "original"
   let image = null;
   let cells = [];        // every visible character of the portrait
   let grid = [];         // grid[row][col] -> cell or null
@@ -86,9 +90,9 @@
     const portraitH = W >= H
       ? Math.min(stage.h * (imgAspect > 1 ? 1.0 : 1.1), (stage.w * 0.98) / imgAspect)
       : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
-    rows = clamp(Math.round(portraitH / DOT_SIZE), 45, 145);
-    cols = Math.round((rows * imgAspect) / DOT_ASPECT);
-    cellH = portraitH / rows; cellW = cellH * DOT_ASPECT;
+    rows = clamp(Math.round(portraitH / CHAR_SIZE), 40, 130);   // chunky but detailed characters
+    cols = Math.round((rows * imgAspect) / CHAR_ASPECT);
+    cellH = portraitH / rows; cellW = cellH * CHAR_ASPECT;
     offsetX = stage.x + (stage.w - cols * cellW) / 2;
     offsetY = W >= H ? stage.y + Math.max(stage.h * 0.04, (stage.h - rows * cellH) / 2) : stage.y + (stage.h - rows * cellH) / 2;
     mouseRadius = Math.max(100, stage.h * 0.16);
@@ -123,19 +127,23 @@
       return px[j + 3] < 200 || lumAt(c, r) < 0.065;
     };
     const bgMask = new Uint8Array(cols * rows);
+    let lightBgCount = 0;
     const floodFrom = (seeds, test) => {
+      let count = 0;
       const stack = seeds.slice();
       while (stack.length) {
         const r = stack.pop(), c = stack.pop();
         if (c < 0 || r < 0 || c >= cols || r >= rows || bgMask[r * cols + c] || !test(c, r)) continue;
         bgMask[r * cols + c] = 1;
+        count++;
         stack.push(c + 1, r, c - 1, r, c, r + 1, c, r - 1);
       }
+      return count;
     };
     const allBorders = [];
     for (let c = 0; c < cols; c++) allBorders.push(c, 0, c, rows - 1);
     for (let r = 0; r < rows; r++) allBorders.push(0, r, cols - 1, r);
-    floodFrom(allBorders, isLightBackdrop);
+    lightBgCount = floodFrom(allBorders, isLightBackdrop);
     const sideBorders = [];
     for (let r = 0; r < rows; r++) sideBorders.push(0, r, cols - 1, r);
     floodFrom(sideBorders, isDarkBackdrop);
@@ -151,7 +159,7 @@
         const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
         const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
         const k = clamp(((c - ax) * dx + (r - ay) * dy) / len2, 0, 1);
-        const d = Math.hypot((ax + dx * k - c) * DOT_ASPECT, ay + dy * k - r);
+        const d = Math.hypot((ax + dx * k - c) * CHAR_ASPECT, ay + dy * k - r);
         if (d < best) { best = d; bestU = (run + k * len) / total; }
         run += len;
       }
@@ -213,8 +221,8 @@
       }
     }
 
-    // Backdrop grid: bigger, faint dots. Skip spots hidden behind the portrait.
-    bg.h = cellH * 2; bg.w = bg.h * DOT_ASPECT;
+    // Backdrop grid: bigger, faint characters. Skip spots hidden behind the portrait.
+    bg.h = cellH * 2; bg.w = bg.h * CHAR_ASPECT;
     bg.cols = Math.ceil(stage.w / bg.w); bg.rows = Math.ceil(stage.h / bg.h);
     bg.skip = new Uint8Array(bg.cols * bg.rows);
     for (let r = 0; r < bg.rows; r++) for (let c = 0; c < bg.cols; c++) {
@@ -258,25 +266,84 @@
       }
     }
 
+    if (lightBgCount > 0) addFlyaways();
     applyTheme();
     buildEyes();
     buildIntro();
   }
 
-  // Dot radius + colour for every cell depend on the theme.
+  // Flyaway hairs: thin strands that reach out over the photo's white background.
+  // They are only a pixel or two wide, so we look at the photo in finer detail (4×4 samples
+  // per character), measure how much of each background spot is covered by dark hair, and
+  // work out which way the strand runs so it can be drawn as - / | \ .
+  function addFlyaways() {
+    const SUB = 4, w = cols * SUB, h = rows * SUB;
+    const hi = document.createElement("canvas");
+    hi.width = w; hi.height = h;
+    const hctx = hi.getContext("2d", { willReadFrequently: true });
+    hctx.drawImage(image, 0, 0, w, h);
+    const d = hctx.getImageData(0, 0, w, h).data;
+    const dark = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const j = i * 4;
+      if (d[j + 3] < 128) continue;
+      if ((0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) / 255 < 0.8) dark[i] = 1;
+    }
+    const face = settings.face || { x: 0.5 };
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (grid[r][c]) continue;   // already a normal character
+        let touching = false;
+        for (let y = r - 1; y <= r + 1 && !touching; y++) for (let x = c - 1; x <= c + 1; x++) if (grid[y]?.[x]) { touching = true; break; }
+        if (touching) continue;
+        let n = 0, R = 0, G = 0, B = 0;
+        for (let y = r * SUB; y < (r + 1) * SUB; y++) for (let x = c * SUB; x < (c + 1) * SUB; x++) {
+          const i = y * w + x;
+          if (dark[i]) { n++; R += d[i * 4]; G += d[i * 4 + 1]; B += d[i * 4 + 2]; }
+        }
+        const cover = n / (SUB * SUB);
+        if (cover < 0.06 || cover > 0.55) continue;   // thin strands only, not solid hair
+        let m = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+        for (let y = (r - 1) * SUB; y < (r + 2) * SUB; y++) for (let x = (c - 1) * SUB; x < (c + 2) * SUB; x++) {
+          if (x < 0 || y < 0 || x >= w || y >= h || !dark[y * w + x]) continue;
+          const X = x * CHAR_ASPECT, Y = y;
+          m++; sx += X; sy += Y; sxx += X * X; syy += Y * Y; sxy += X * Y;
+        }
+        const mx = sx / m, my = sy / m;
+        const cxx = sxx / m - mx * mx, cyy = syy / m - my * my, cxy = sxy / m - mx * my;
+        const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+        const spread = Math.sqrt((cxx - cyy) ** 2 + 4 * cxy * cxy) / (cxx + cyy + 1e-6);
+        let ch = "~";
+        if (spread > 0.35) {
+          const a = ((angle % Math.PI) + Math.PI) % Math.PI;
+          ch = a < Math.PI / 8 || a > (7 * Math.PI) / 8 ? "-" : a < (3 * Math.PI) / 8 ? "\\" : a < (5 * Math.PI) / 8 ? "|" : "/";
+        }
+        const strand = Math.floor((c + Math.sin(r * 0.08) * 2.5) / 1.5);
+        cells.push({
+          c, r, R: R / n, G: G / n, B: B / n, lum: 0.3, wisp: ch,
+          fade: clamp(cover * 2.2, 0.25, 0.85),
+          hair: 1, strand, body: r / rows,
+          sPhase: hash(strand, 1) * 6.283, sSpeed: 0.6 + hash(strand, 2) * 0.8,
+          sAmp: (0.7 + hash(strand, 3) * 0.8) * (0.4 + 0.6 * smooth(face.x - 0.05, face.x + 0.3, c / cols)),
+          delay: SCATTER_END + ASSEMBLE_DUR + hash(c, r) * 0.35, seed: hash(r, c, 7),
+        });
+      }
+    }
+  }
+
+  // Character + colour for every cell depend on the theme.
   function applyTheme() {
     document.body.dataset.theme = theme;
-    const maxDotR = Math.min(cellW, cellH) * 0.48;
-    const minDotR = Math.max(0.55, maxDotR * 0.14);
     for (const cell of cells) {
       const { lum, R, G, B } = cell;
-      // High contrast: shadows become fine pinpoint dots, skin and highlights become fuller glowing dots.
+      // High contrast: shadows thin out, skin and highlights become bright solid glyphs.
       const n = clamp(((theme === "dark" ? lum : 1 - lum) - 0.04) / 0.92, 0, 1);
-      const ink = (0.14 + 0.86 * Math.pow(n, 0.85)) * (0.45 + 0.55 * cell.fade);
+      // Dark hair still gets light strokes; edge characters get lighter so the outline dissolves.
+      const ink = (0.2 + 0.8 * Math.pow(n, 0.85)) * (0.45 + 0.55 * cell.fade);
       cell.ink = ink;
-      cell.dotR = minDotR + (maxDotR - minDotR) * Math.pow(ink, 0.9);
+      cell.ch = cell.wisp || RAMP[clamp(Math.round(ink * (RAMP.length - 1)), 0, RAMP.length - 1)];
 
-      const value = theme === "dark" ? 95 + ink * 160 : 120 - ink * 110;
+      const value = theme === "dark" ? 120 + ink * 135 : 110 - ink * 100;
       if (viewMode === "bw") {
         const v = clamp(value, 0, 255) | 0;
         cell.color = `rgb(${v},${v},${v})`;
@@ -322,21 +389,23 @@
     });
   }
 
-  // Precompute large 3D dot heart centred at (0, 0) and wide particle paths.
+  // Precompute large 3D ASCII heart centred at (0, 0) and wide particle paths.
   let introDepth = 50;
   function buildIntro() {
     introCells = [];
     const heartSize = Math.min(stage.w * 0.58, stage.h * 0.54);
-    const step = Math.max(6.2, (cellH || DOT_SIZE) * 0.9);
+    const stepY = Math.max(6.8, (cellH || CHAR_SIZE) * 0.85), stepX = stepY * CHAR_ASPECT;
     introDepth = heartSize * 0.16;
 
-    const gSize = Math.max(30, Math.ceil((heartSize * 1.15) / step));
+    const gCols = Math.max(32, Math.ceil((heartSize * 1.15) / stepX));
+    const gRows = Math.max(24, Math.ceil((heartSize * 1.15) / stepY));
     const off = document.createElement("canvas");
-    off.width = gSize; off.height = gSize;
+    off.width = gCols; off.height = gRows;
     const octx = off.getContext("2d", { willReadFrequently: true });
     octx.save();
-    octx.translate(gSize * 0.5, gSize * 0.47);
-    const scale = (heartSize / step) / 36;
+    octx.translate(gCols * 0.5, gRows * 0.47);
+    octx.scale(1 / CHAR_ASPECT, 1);
+    const scale = (heartSize / stepY) / 36;
     octx.beginPath();
     for (let i = 0; i <= 180; i++) {
       const a = (i / 180) * Math.PI * 2;
@@ -350,43 +419,44 @@
     octx.fill();
     octx.restore();
 
-    const px = octx.getImageData(0, 0, gSize, gSize).data;
-    const solid = new Uint8Array(gSize * gSize);
+    const px = octx.getImageData(0, 0, gCols, gRows).data;
+    const solid = new Uint8Array(gCols * gRows);
     for (let i = 0; i < solid.length; i++) if (px[i * 4 + 3] > 75) solid[i] = 1;
 
     const raw = [];
     const halfSpan = Math.max(1, heartSize * 0.5);
-    const searchR = Math.max(5, Math.ceil((gSize * 0.16)));
-    for (let r = 0; r < gSize; r++) {
-      for (let c = 0; c < gSize; c++) {
-        if (!solid[r * gSize + c]) continue;
+    const searchR = Math.max(4, Math.ceil((heartSize * 0.16) / stepY));
+    const searchC = Math.ceil(searchR / CHAR_ASPECT);
+    for (let r = 0; r < gRows; r++) {
+      for (let c = 0; c < gCols; c++) {
+        if (!solid[r * gCols + c]) continue;
         let minD = searchR + 1;
         for (let dy = -searchR; dy <= searchR; dy++) {
-          for (let dx = -searchR; dx <= searchR; dx++) {
+          for (let dx = -searchC; dx <= searchC; dx++) {
             const nx = c + dx, ny = r + dy;
-            if (nx < 0 || ny < 0 || nx >= gSize || ny >= gSize || !solid[ny * gSize + nx]) {
-              const d = Math.hypot(dx, dy);
+            if (nx < 0 || ny < 0 || nx >= gCols || ny >= gRows || !solid[ny * gCols + nx]) {
+              const d = Math.hypot(dx * CHAR_ASPECT, dy);
               if (d < minD) minD = d;
             }
           }
         }
-        const x = (c - gSize * 0.5) * step;
-        const y = (r - gSize * 0.5) * step;
+        const x = (c - gCols * 0.5) * stepX;
+        const y = (r - gRows * 0.5) * stepY;
         const edge = clamp((minD - 0.5) / searchR, 0, 1);
-        const dotR = step * (0.24 + 0.18 * edge);
+        const ch = edge < 0.25 ? "@" : edge < 0.52 ? "*" : edge < 0.78 ? "+" : "#";
         const rimT = 1 - edge;
         const zMag = Math.sqrt(Math.max(0, 1 - rimT * rimT)) * introDepth;
         const rNorm = clamp(Math.hypot(x / halfSpan, y / halfSpan), 0, 1);
         const delay = rNorm * 0.36 + hash(c, r) * 0.16;
         const seed = hash(c, r, 11);
         if (edge < 0.08) {
-          raw.push({ x, y, z: 0, dotR, edge, rNorm, step, delay, seed });
+          raw.push({ x, y, z: 0, ch, edge, rNorm, stepY, delay, seed });
         } else {
-          raw.push({ x, y, z: zMag, dotR, edge, rNorm, step, delay, seed });
-          raw.push({ x, y, z: -zMag, dotR, edge, rNorm, step, delay, seed });
+          raw.push({ x, y, z: zMag, ch, edge, rNorm, stepY, delay, seed });
+          raw.push({ x, y, z: -zMag, ch, edge, rNorm, stepY, delay, seed });
           if (edge < 0.32) {
-            raw.push({ x, y, z: zMag * 0.45, dotR: dotR * 0.9, edge, rNorm, step, delay, seed });
-            raw.push({ x, y, z: -zMag * 0.45, dotR: dotR * 0.9, edge, rNorm, step, delay, seed });
+            raw.push({ x, y, z: zMag * 0.45, ch, edge, rNorm, stepY, delay, seed });
+            raw.push({ x, y, z: -zMag * 0.45, ch, edge, rNorm, stepY, delay, seed });
           }
         }
       }
@@ -405,8 +475,8 @@
     for (let idx = 0; idx < cells.length; idx++) {
       const cell = cells[idx];
       const h = introCells[(idx * 7) % introCells.length];
-      const jx = (hash(cell.c, cell.r, 1) - 0.5) * step * 1.8;
-      const jy = (hash(cell.c, cell.r, 2) - 0.5) * step * 1.8;
+      const jx = (hash(cell.c, cell.r, 1) - 0.5) * stepX * 1.8;
+      const jy = (hash(cell.c, cell.r, 2) - 0.5) * stepY * 1.8;
       cell.hx = cx + h.x + jx;
       cell.hy = cy + h.y + jy;
 
@@ -424,8 +494,8 @@
     }
   }
 
-  // Opening 3D dot heart animation: forms (0..0.85s), rotates 3 times on its vertical Y-axis
-  // (0.85..3.25s), then hands off to wide-scattering dot particles.
+  // Opening 3D ASCII heart animation: forms (0..0.85s), rotates 3 times on its vertical Y-axis
+  // (0.85..3.25s), then hands off to wide-scattering particles.
   function drawIntro(t, W, H, dark) {
     if (t > INTRO_SPIN_END + 0.22 || !introCells.length) return;
     const spinU = clamp((t - INTRO_FORM) / (INTRO_SPIN_END - INTRO_FORM), 0, 1);
@@ -434,9 +504,13 @@
     const handoff = 1 - smooth(INTRO_SPIN_END, INTRO_SPIN_END + 0.22, t);
     if (handoff <= 0.01) return;
 
+    const hStep = introCells[0].stepY;
     const maxZ = Math.max(20, introDepth * 1.15);
     ctx.save();
     ctx.translate(W * 0.5, H * 0.5);
+    ctx.font = `bold ${hStep * 1.1}px ${FONT}`;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
 
     // Two passes: back hemisphere first (rz < 0), then front hemisphere (rz >= 0).
     for (let pass = 0; pass < 2; pass++) {
@@ -448,10 +522,9 @@
 
         const rx = h.x * cosA + h.z * sinA;
         const depth = clamp(rz / maxZ, -1, 1);
-        const persp = 1 + depth * 0.15;
+        const persp = 1 + depth * 0.14;
         const shade = 0.28 + 0.72 * smooth(-0.85, 0.85, depth);
-        const pulse = p < 1 ? (0.35 + 0.65 * easeOut(p)) * (0.8 + 0.4 * Math.sin(t * 24 + h.seed * 20)) : 1;
-        const r = Math.max(0.5, h.dotR * persp * pulse * (rz < 0 ? 0.78 : 1));
+        const ch = p < 1 ? SCRAMBLE[Math.floor(t * 28 + h.seed * 100) % SCRAMBLE.length] : (rz < 0 && h.edge > 0.3 ? "." : h.ch);
         const a = Math.min(1, p) * handoff * (0.35 + 0.65 * shade);
 
         if (viewMode === "bw") {
@@ -468,9 +541,7 @@
           }
         }
         ctx.globalAlpha = a;
-        ctx.beginPath();
-        ctx.arc(rx * persp, h.y * persp, r, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillText(ch, rx * persp, h.y * persp);
       }
     }
     ctx.restore();
@@ -551,9 +622,10 @@
     for (let i = ripples.length - 1; i >= 0; i--) if (t - ripples[i].t > 2.5) ripples.splice(i, 1);
     const rippleWorld = ripples.map((rp) => { const [x, y] = toWorld(rp.x, rp.y); return { x, y, age: t - rp.t }; });
 
+    ctx.font = `bold ${cellH * 1.1}px ${FONT}`;
+    ctx.textBaseline = "top";
     let lastStyle = "";
-    const glowing = [];   // dots to re-draw with a light overlay
-    const maxDotR = Math.min(cellW, cellH) * 0.48;
+    const glowing = [];   // characters to re-draw with a light overlay
 
     const scatter = easeOut(clamp((t - INTRO_SPIN_END) / (SCATTER_END - INTRO_SPIN_END), 0, 1));
     const scatterFade = smooth(INTRO_SPIN_END, INTRO_SPIN_END + 0.18, t);
@@ -562,11 +634,11 @@
       const gaRaw = clamp((t - SCATTER_END) / (ASSEMBLE_DUR + (cell.lag || 0)), 0, 1);
       const ga = gaRaw * gaRaw * (3 - 2 * gaRaw);
       const p = ga;
-      let dotR = cell.dotR, color = cell.color, alpha = cell.fade;
+      let ch = cell.ch, color = cell.color, alpha = cell.fade;
       let glow = 0;
 
-      let x = offsetX + (cell.c + 0.5) * cellW;
-      let y = offsetY + (cell.r + 0.5) * cellH;
+      let x = offsetX + cell.c * cellW;
+      let y = offsetY + cell.r * cellH;
 
       // Shoulders rise and fall a little with each breath.
       const lower = smooth(0.45, 1, cell.body);
@@ -591,10 +663,7 @@
         x = sx + (x - sx) * ga + swirl;
         y = sy + (y - sy) * ga + Math.cos(t * 4 + cell.seed * 6.28) * 6 * (1 - ga);
         alpha = scatterFade * (0.68 + 0.32 * cell.fade) * (0.7 + 0.3 * ga);
-        if (ga < 0.88) {
-          const scatterR = maxDotR * (0.4 + 0.55 * cell.seed);
-          dotR = scatterR + (dotR - scatterR) * smooth(0.5, 0.88, ga);
-        }
+        if (ga < 0.88) ch = SCRAMBLE[(Math.floor(t * 28 + cell.seed * 100)) % SCRAMBLE.length];
         if (ga < 0.65) {
           color = viewMode === "bw"
             ? (dark ? "#e8e8e8" : "#222222")
@@ -606,9 +675,9 @@
       // Fingers: a dark gap between them, a brighter core, and a glint that runs
       // from knuckle to fingertip, one finger after another.
       if (cell.finger !== undefined && p >= 1) {
-        if (cell.crease) { dotR *= 0.45; alpha *= 0.5; }
+        if (cell.crease) { ch = ":"; alpha *= 0.5; }
         else {
-          if (cell.core) dotR = Math.max(dotR, maxDotR * 0.92);
+          if (cell.core) ch = "@";
           const wave = (t * 0.7 - cell.finger * 0.18) % 2.5;
           const glint = 1 - Math.abs(wave * 1.6 - cell.along) * 4;
           glow = Math.max(glow, cell.core ? 0.25 : 0.1, glint > 0 ? glint * 0.9 : 0);
@@ -618,10 +687,10 @@
       // Eyes: move pupils toward the gaze, close the lids when blinking.
       if (cell.eye && p >= 0.7) {
         const src = grid[cell.r - Math.round(gaze.y * 1.3)]?.[cell.c - Math.round(gaze.x * 2.5)];
-        if (src && src.eye && Math.abs(cell.eye.u) < 0.92) { dotR = src.dotR; color = src.color; }
+        if (src && src.eye && Math.abs(cell.eye.u) < 0.92) { ch = src.ch; color = src.color; }
         const lidLine = -1 + 2.2 * blink;   // lid moves from top (-1) to bottom
-        if (cell.eye.v < lidLine - 0.35) { dotR = cell.eye.lid.dotR; color = cell.eye.lid.color; }
-        else if (cell.eye.v < lidLine + 0.35 && blink > 0.05) { dotR = maxDotR * 0.34; color = dark ? "#2a2a2a" : "#111"; }
+        if (cell.eye.v < lidLine - 0.35) { ch = cell.eye.lid.ch; color = cell.eye.lid.color; }
+        else if (cell.eye.v < lidLine + 0.35 && blink > 0.05) { ch = "-"; color = dark ? "#2a2a2a" : "#111"; }
       }
 
       // Cursor: soft water-like ripples that keep rolling outward from the pointer.
@@ -629,15 +698,15 @@
         const dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
         if (d2 < R * R) {
           const d = Math.sqrt(d2) || 1;
-          const f = Math.pow(1 - d2 / (R * R), 2) * pres;        // fades out toward the edge
-          const wave = Math.sin(d * 0.09 - t * 6);               // rings moving outward
-          const push = wave * f * 4.5 * motion;                  // small, subtle movement
+          const f = Math.pow(1 - d2 / (R * R), 2) * pres;
+          const wave = Math.sin(d * 0.09 - t * 6);
+          const push = wave * f * 4.5 * motion;
           x += (dx / d) * push; y += (dy / d) * push;
-          glow = Math.max(0, wave) * f * 0.6;                   // crests catch the light
+          glow = Math.max(0, wave) * f * 0.6;
         }
       }
 
-      // Click ripples: an expanding ring that lifts and lights the dots.
+      // Click ripples: an expanding ring that lifts and lights the characters.
       for (const rp of rippleWorld) {
         const radius = rp.age * 420;
         const rdx = x - rp.x, rdy = y - rp.y, rd = Math.hypot(rdx, rdy);
@@ -649,26 +718,22 @@
         }
       }
 
-      // Shimmer: a few random dots twinkle each moment.
+      // Shimmer: a few random characters twinkle each moment.
       if (p >= 1 && hash(cell.c, cell.r, Math.floor(t * 4)) > 0.996) glow = Math.max(glow, 0.6);
 
-      if (alpha <= 0.02 || dotR <= 0.15) continue;
+      if (ch === " ") continue;
       if (color + alpha !== lastStyle) {
         ctx.fillStyle = color; ctx.globalAlpha = alpha; lastStyle = color + alpha;
       }
-      ctx.beginPath();
-      ctx.arc(x, y, dotR, 0, Math.PI * 2);
-      ctx.fill();
-      if (glow > 0.03) glowing.push(x, y, dotR, glow * cell.fade);
+      ctx.fillText(ch, x, y);
+      if (glow > 0.03) glowing.push(ch, x, y, glow * cell.fade);
     }
 
-    // Light overlay for glowing dots: fades smoothly with the glow amount.
+    // Light overlay for glowing characters: fades smoothly with the glow amount.
     ctx.fillStyle = dark ? "#ffffff" : "#000000";
     for (let i = 0; i < glowing.length; i += 4) {
       ctx.globalAlpha = Math.min(1, glowing[i + 3] * 0.8);
-      ctx.beginPath();
-      ctx.arc(glowing[i], glowing[i + 1], glowing[i + 2], 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillText(glowing[i], glowing[i + 1], glowing[i + 2]);
     }
     ctx.globalAlpha = 1;
 
@@ -702,56 +767,39 @@
     ctx.restore();
   }
 
-  // Faint drifting dot "fog" behind the portrait, brighter inside a beam of light.
+  // Faint drifting ASCII "fog" behind the portrait, brighter inside a beam of light.
   function drawBackdrop(t, motion, dark) {
     const S = stage;
+    ctx.font = `${bg.h * 0.95}px ${FONT}`;
+    ctx.textBaseline = "top";
     ctx.fillStyle = dark ? "rgb(200,200,200)" : "rgb(90,90,90)";
     const tm = t * motion;
     const fade = smooth(0, 1.5, t);
-    const maxAlpha = dark ? 0.42 : 0.35;
-    const buckets = 5;
-    const paths = Array.from({ length: buckets }, () => []);
     for (let r = 0; r < bg.rows; r++) {
       for (let c = 0; c < bg.cols; c++) {
         if (bg.skip[r * bg.cols + c]) continue;
+        // Layered waves = cheap smooth noise.
         const n = Math.sin(c * 0.09 + tm * 0.35) + Math.sin(r * 0.15 - tm * 0.25 + c * 0.03) +
                   Math.sin((c + r) * 0.05 + tm * 0.2);
-        const v = (n + 3) / 6;
+        const v = (n + 3) / 6;                                   // 0..1
+        // Diagonal beam from the top-left corner.
         const u = c / bg.cols, w = r / bg.rows;
         const beam = Math.exp(-Math.pow((u - 0.15 - w * 0.55) * 4.2, 2)) * (1 - w * 0.5);
         const level = v * (0.35 + beam * 0.9);
         if (level < 0.26) continue;
-        const norm = clamp((level - 0.26) / 0.74, 0, 1);
-        const bi = Math.min(buckets - 1, Math.floor(norm * buckets));
-        const dotR = bg.h * (0.045 + 0.11 * norm);
-        paths[bi].push(S.x + (c + 0.5) * bg.w, S.y + (r + 0.5) * bg.h, dotR);
+        ctx.globalAlpha = fade * clamp((level - 0.26) * (dark ? 0.9 : 0.6), 0, 0.45);
+        ctx.fillText(BG_RAMP[clamp(Math.floor(level * BG_RAMP.length), 1, BG_RAMP.length - 1)], S.x + c * bg.w, S.y + r * bg.h);
       }
-    }
-    for (let bi = 0; bi < buckets; bi++) {
-      const pts = paths[bi];
-      if (!pts.length) continue;
-      ctx.globalAlpha = fade * maxAlpha * ((bi + 1) / buckets);
-      ctx.beginPath();
-      for (let i = 0; i < pts.length; i += 3) {
-        const px = pts[i], py = pts[i + 1], pr = pts[i + 2];
-        ctx.moveTo(px + pr, py);
-        ctx.arc(px, py, pr, 0, Math.PI * 2);
-      }
-      ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    // Floating dust motes (circular dots).
+    // Floating dust motes.
     ctx.fillStyle = dark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.2)";
-    ctx.beginPath();
     for (const d of dust) {
       const x = S.x + ((d.x + t * 0.004 * d.s) % 1) * S.w;
       const y = S.y + ((d.y - t * 0.006 * d.s + 1) % 1) * S.h + Math.sin(t * 0.5 + d.p) * 8;
-      const dr = d.s * 1.05;
-      ctx.moveTo(x + dr, y);
-      ctx.arc(x, y, dr, 0, Math.PI * 2);
+      ctx.fillRect(x, y, d.s * 1.8, d.s * 1.8);
     }
-    ctx.fill();
   }
 
   // Glow: a blurred copy of the frame added on top, so the white characters bloom
@@ -866,7 +914,7 @@
       out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
       out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
       const a = document.createElement("a");
-      a.download = "animated-dot-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
+      a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
     }
     if (k === "r") startTime = performance.now();
     if (k === "d") debug = !debug;
