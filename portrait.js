@@ -10,25 +10,19 @@
 window.PORTRAIT_SETTINGS = {
   // Eye centres and sizes, used for blinking and eyes that follow the cursor.
   eyes: [
-    { x: 0.592, y: 0.087, w: 0.068, h: 0.052 },
-    { x: 0.688, y: 0.088, w: 0.068, h: 0.052 }
+    { x: 0.522, y: 0.244, w: 0.098, h: 0.058 },
+    { x: 0.758, y: 0.213, w: 0.104, h: 0.058 }
   ],
-  // Rough face oval (centre and half-size). Dark areas outside it are treated as hair.
-  face: { x: 0.605, y: 0.145, w: 0.125, h: 0.195 },
-  // Which way the wind blows the hair: x 1 = to the right, -1 = to the left; y -0.2 = slightly up.
-  wind: { x: 1, y: -0.2 },
-  // Non-hair dark areas (belt/skirt and background furniture) so they don't blow like hair.
+  // Rough face oval (centre and half-size).
+  face: { x: 0.635, y: 0.310, w: 0.225, h: 0.320 },
+  // Gentle breeze vector (minimal since portrait wears a hijab).
+  wind: { x: 0.25, y: -0.05 },
+  // Clothing / hijab drape areas so they breathe smoothly instead of blowing like hair.
   body: [
-    [[0.40, 0.74], [0.86, 0.74], [0.90, 1.0], [0.40, 1.0]],
-    [[0.0, 0.0], [0.41, 0.0], [0.41, 0.96], [0.0, 0.96]],
-    [[0.75, 0.0], [1.0, 0.0], [1.0, 0.50], [0.75, 0.50]]
+    [[0.34, 0.36], [1.0, 0.36], [1.0, 1.0], [0.34, 1.0]]
   ],
-  // Peace-sign hand outline and fingers.
-  hand: [[0.01, 0.52], [0.13, 0.33], [0.23, 0.44], [0.34, 0.58], [0.33, 0.70], [0.16, 0.70], [0.12, 0.59], [0.01, 0.56]],
-  fingers: [
-    [[0.22, 0.52], [0.18, 0.43], [0.14, 0.34]],
-    [[0.19, 0.55], [0.10, 0.54], [0.02, 0.535]]
-  ]
+  hand: [],
+  fingers: []
 };
 
 window.PORTRAIT_SRC = "";   // filled in by my-portrait.js (your photo stays on your computer)
